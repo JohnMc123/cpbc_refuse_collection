@@ -16,17 +16,18 @@ BASE_URL = "https://apps.castlepoint.gov.uk/cpapps/index.cfm"
 DETAILS_URL = BASE_URL + "?fa=myStreet.displayDetails&roadID={road_id}"
 SEARCH_URL = BASE_URL + "?fa=mystreet.search&l={letter}"
 
-# Site CSS class -> value the Lovelace card already uses for bin images.
+# Site CSS class -> value the Lovelace card uses for the week note and bin image.
+# Recycling days are still marked pink on the council calendar. Blue paper/card
+# sacks are collected on that same day. Textile Wednesdays are a separate
+# bookable service and are left off the weekly collection calendar.
 COLLECTION_CLASSES = {
-    "pink": "pink",
+    "pink": "recycling",
     "normal": "black",
-    "textiles": "textiles",
 }
 
 SUMMARIES = {
-    "pink": "CPBC Recycling Collection",
-    "black": "CPBC Refuse Collection",
-    "textiles": "CPBC Textile Collection",
+    "recycling": "Recycling",
+    "black": "Black",
 }
 
 _MONTH_YEAR = re.compile(
@@ -91,10 +92,12 @@ async def _get_text(session: ClientSession, url: str) -> str:
 
 
 def parse_collection_events(html: str) -> list[dict]:
-    """Parse pink, black (normal) and textile days from a street calendar.
+    """Parse the weekly recycling and black-sack collection days.
 
-    Each event runs 00:00–23:59 on the collection day. The redesigned page
-    shows the current month and the following month.
+    Recycling days are marked with the site CSS class pink. Blue sacks for
+    paper and card are collected on those same days. Each event runs
+    00:00–23:59 on the collection day. The redesigned page shows the current
+    month and the following month.
     """
     soup = BeautifulSoup(html, "html.parser")
     anchor_month, anchor_year = _anchor_month_year(soup)

@@ -24,5 +24,6 @@ card:
   show_name: true
   show_state: false
   state_image:
+    recycling: /local/images/cpbc_refuse_collection/pink.png
     pink: /local/images/cpbc_refuse_collection/pink.png
     black: /local/images/cpbc_refuse_collection/black.png

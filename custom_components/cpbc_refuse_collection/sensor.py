@@ -55,19 +55,22 @@ class CpbcRefuseCollectionSensor(SensorEntity):
         current_time = as_local(utcnow())
 
         for event in events:
-            # The picture card switches on pink/black. Textile days are separate.
-            if event.get("description") not in ("pink", "black"):
+            collection_type = event.get("description")
+            if collection_type == "pink":
+                collection_type = "recycling"
+            # The picture card switches on recycling/black.
+            if collection_type not in ("recycling", "black"):
                 continue
             start_time = self._get_datetime(event["start"])
             end_time = self._get_datetime(event["end"])
 
             if start_time and end_time:
                 if start_time.date() >= current_time.date() and end_time >= current_time:
-                    self._state = event["description"]
+                    self._state = collection_type
                     days_until = (start_time.date() - current_time.date()).days
                     self._attributes = {
                         "collection_date": start_time.date().isoformat(),
-                        "collection_type": event["description"],
+                        "collection_type": collection_type,
                         "days_until": days_until,
                         "type": event["summary"],
                     }
@@ -121,8 +124,11 @@ class CpbcRefuseCollectionValidationSensor(SensorEntity):
         validation_timestamp = as_local(datetime.now())
 
         _LOGGER.debug("Expecting: %s:%s", road_id, road_name)
+        # The redesigned street index dropped the old trailing " - " from names.
+        # Road IDs stayed the same, and two streets can share a name.
         search_road = next(
-            ((r_name, r_id) for r_name, r_id in road_names_and_ids if r_id == road_id and r_name == road_name), None
+            ((r_name, r_id) for r_name, r_id in road_names_and_ids if str(r_id) == str(road_id)),
+            None,
         )
         _LOGGER.debug("Got: %s", search_road)
 
