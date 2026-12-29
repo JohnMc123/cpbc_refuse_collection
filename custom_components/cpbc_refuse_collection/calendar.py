@@ -1,28 +1,24 @@
 import logging
+from datetime import datetime
+
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
-from homeassistant.util.dt import start_of_local_day, as_utc, as_local
 
-from datetime import datetime, timedelta
 from .const import DOMAIN
-from zoneinfo import ZoneInfo
 
 _LOGGER = logging.getLogger(__name__)
 
+
 async def async_setup_entry(hass, config_entry, async_add_entities):
-    """Set up the calendar entries."""
+    """Set up the CPBC Refuse Collection Calendar component."""
     coordinator = hass.data[DOMAIN][config_entry.entry_id]["coordinator"]
     async_add_entities([CpbcRefuseCollectionCalendar(coordinator)], True)
-    
-    road_id = config_entry.data.get("road_id")
 
-    if road_id is None:
-        _LOGGER.error("No road_id found in configuration entry")
-        return
 
 class CpbcRefuseCollectionCalendar(CalendarEntity, CoordinatorEntity):
-    """A calendar entity."""
+    """A calendar entity for CPBC Refuse Collection."""
+
     def __init__(self, coordinator):
         """Initialize the calendar."""
         super().__init__(coordinator)
@@ -41,7 +37,7 @@ class CpbcRefuseCollectionCalendar(CalendarEntity, CoordinatorEntity):
         return self._unique_id
 
     async def async_added_to_hass(self):
-        """When entity is added to hass."""
+        """When entity is added to Home Assistant."""
         await super().async_added_to_hass()
         self.coordinator.async_add_listener(self._handle_coordinator_update)
 
@@ -50,54 +46,53 @@ class CpbcRefuseCollectionCalendar(CalendarEntity, CoordinatorEntity):
         self.async_write_ha_state()
 
     @property
-    def event(self) -> CalendarEvent:
+    def event(self) -> CalendarEvent | None:
         """Return the next upcoming event."""
-        if self.coordinator.data:
-            events = self.coordinator.data.get("events", [])
-            _LOGGER.debug("Events data: %s", events)
-
-            # Find the next upcoming event
-            current_time = as_local(datetime.now())
-            next_event = None
-            for event in events:
-                start_time = as_local(event["start"])
-                if start_time >= current_time:
-                    if next_event is None or start_time < next_event["start"]:
-                        next_event = event
-
-            if next_event:
-                _LOGGER.debug("Next Event: %s", next_event)
-                return CalendarEvent(
-                    summary=next_event["summary"],
-                    start=next_event["start"],
-                    end=next_event["end"],
-                    location=next_event.get("location", ""),  # Add default if no location
-                    description=next_event.get("description", "")  # Add default if no description
-                )
-        return None
-
-    def _get_datetime(self, time_str):
-        """Convert a time string to a datetime object."""
-        try:
-            naive_datetime = datetime.fromisoformat(time_str)
-            aware_datetime = naive_datetime.replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
-            return aware_datetime
-        except ValueError as e:
-            _LOGGER.error(f"Error parsing date string: {time_str} - Error: {e}")
+        next_event = self._next_event()
+        if next_event is None:
             return None
+        return self._to_calendar_event(next_event)
 
     async def async_get_events(self, hass, start_date, end_date):
         """Return calendar events within a datetime range."""
         events = []
         for event_data in self.coordinator.data.get("events", []):
-            event_start = event_data["start"]
-            event_end = event_data["end"]
-            
-            if start_date <= event_start <= end_date:
-                events.append(CalendarEvent(
-                    summary=event_data["summary"],
-                    start=event_start,
-                    end=event_end
-                ))
-
+            event_start = self._get_datetime(event_data["start"])
+            event_end = self._get_datetime(event_data["end"])
+            if event_start and event_end and event_end > start_date and event_start < end_date:
+                events.append(self._to_calendar_event(event_data))
         return events
+
+    def _next_event(self):
+        if not self.coordinator.data:
+            return None
+        now = dt_util.now()
+        upcoming = None
+        for event in self.coordinator.data.get("events", []):
+            end_time = self._get_datetime(event["end"])
+            start_time = self._get_datetime(event["start"])
+            if not end_time or not start_time or end_time < now:
+                continue
+            if upcoming is None or start_time < self._get_datetime(upcoming["start"]):
+                upcoming = event
+        return upcoming
+
+    def _to_calendar_event(self, event_data):
+        return CalendarEvent(
+            summary=event_data["summary"],
+            start=self._get_datetime(event_data["start"]),
+            end=self._get_datetime(event_data["end"]),
+            location=event_data.get("location", ""),
+            description=event_data.get("description", ""),
+        )
+
+    def _get_datetime(self, time_str):
+        """Convert an ISO time string to a timezone-aware local datetime."""
+        try:
+            parsed = datetime.fromisoformat(time_str.replace("Z", "+00:00"))
+        except ValueError as err:
+            _LOGGER.error("Error parsing date string: %s - %s", time_str, err)
+            return None
+        if parsed.tzinfo is None:
+            return parsed.replace(tzinfo=dt_util.get_default_time_zone())
+        return dt_util.as_local(parsed)
